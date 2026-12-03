@@ -5,6 +5,8 @@ import contactsRoutes from "../modules/contacts/contacts.routes.js";
 import ridesRoutes from "../modules/rides/rides.routes.js";
 import placesRoutes from "../modules/places/places.routes.js";
 import vehiclesRoutes from "../modules/vehicles/vehicles.routes.js";
+import rideRequestsRoutes from "../modules/ride-requests/ride-requests.routes.js";
+import ridePassengersRoutes from "../modules/ride-passengers/ride-passengers.routes.js";
 
 export default async function registerRoutes(fastify) {
   // Root — friendly response instead of 404
@@ -26,4 +28,6 @@ export default async function registerRoutes(fastify) {
   fastify.register(ridesRoutes, { prefix: "/api/v1/rides" });
   fastify.register(placesRoutes, { prefix: "/api/v1/places" });
   fastify.register(vehiclesRoutes, { prefix: "/api/v1/vehicles" });
+  fastify.register(rideRequestsRoutes, { prefix: "/api/v1/ride-requests" });
+  fastify.register(ridePassengersRoutes, { prefix: "/api/v1/ride-passengers" });
 }

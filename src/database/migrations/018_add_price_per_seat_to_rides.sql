@@ -1,0 +1,1 @@
+ALTER TABLE rides ADD COLUMN price_per_seat DECIMAL(10,2) DEFAULT 0;

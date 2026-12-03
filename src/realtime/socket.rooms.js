@@ -1,4 +1,6 @@
-const rooms = new Map(); // rideId -> Set of passenger sockets
+import { EVENTS } from "./events.js";
+
+const rooms = new Map();
 
 export const send = (socket, payload) => {
   if (socket.readyState === 1) socket.send(JSON.stringify(payload));
@@ -33,4 +35,29 @@ export const broadcastToRide = (rideId, payload) => {
     console.log("[WebSocket] Passenger socket state:", s.readyState);
     send(s, payload);
   }
+};
+
+export const revokePassengerFromRide = (rideId, passengerId) => {
+  const room = rooms.get(rideId);
+  if (!room) return 0;
+
+  let removed = 0;
+
+  for (const socket of [...room]) {
+    if (
+      socket.ctx?.userId === passengerId &&
+      socket.ctx?.role === "passenger"
+    ) {
+      send(socket, {
+        type: EVENTS.BOOKING_CANCELLED,
+        ride_id: rideId,
+        message: "Your booking has been cancelled",
+      });
+
+      leaveRoom(socket);
+      removed++;
+    }
+  }
+
+  return removed;
 };

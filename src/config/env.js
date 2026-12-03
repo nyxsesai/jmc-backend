@@ -36,4 +36,5 @@ export const env = {
     process.env.START_RIDE_EARLY_MINS || "15",
     10,
   ),
+  RIDE_RATE_PER_MILE: Number(process.env.RIDE_RATE_PER_MILE ?? 10),
 };

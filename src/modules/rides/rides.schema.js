@@ -57,6 +57,7 @@ export const createRideSchema = {
         maxItems: 10,
         items: stop,
       },
+      price_per_seat: { type: "number", minimum: 0 },
     },
   },
 };

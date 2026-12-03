@@ -71,8 +71,8 @@ export const recordLocation = async (fastify, rideId, userId, msg) => {
     lat,
     lng,
     heading: bounded(msg.heading, 0, 360),
-    speed: bounded(msg.speed, 0, 1000),
-    accuracy: bounded(msg.accuracy, 0, 99999),
+    speed: bounded(msg.speed_mps, 0, 1000),
+    accuracy: bounded(msg.accuracy_m, 0, 99999),
     battery: Number.isInteger(msg.battery)
       ? bounded(msg.battery, 0, 100)
       : null,

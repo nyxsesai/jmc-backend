@@ -1,0 +1,2 @@
+ALTER TABLE ride_passengers
+ADD COLUMN price_per_seat DECIMAL(10,2) NOT NULL DEFAULT 0;

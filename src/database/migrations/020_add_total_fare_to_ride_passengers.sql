@@ -1,0 +1,1 @@
+ALTER TABLE ride_passengers ADD COLUMN total_fare DECIMAL(10,2) DEFAULT 0;

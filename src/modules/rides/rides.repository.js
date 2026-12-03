@@ -1,7 +1,7 @@
 const RIDE_FIELDS = `
   r.id, r.driver_id, r.status, r.departure_at, r.total_seats, r.seats_available,
   r.vehicle_id, r.origin_place_id, r.destination_place_id,
-  r.distance_km, r.duration_mins,
+  r.distance_km, r.duration_mins, r.price_per_seat,
   ST_Y(r.origin_geog::geometry)      AS origin_lat,
   ST_X(r.origin_geog::geometry)      AS origin_lng,
   ST_Y(r.destination_geog::geometry) AS destination_lat,
@@ -70,7 +70,7 @@ export const insertRide = async (fastify, r) => {
        driver_id, vehicle_id, origin_place_id, destination_place_id,
        origin_geog, destination_geog, route_geog, corridor_geog,
        departure_at, total_seats, seats_available, preferences, notes_ciphertext,
-       distance_km, duration_mins,stops
+       distance_km, duration_mins,stops, price_per_seat
      )
      SELECT
        $1::uuid, $2::uuid, $3::uuid, $4::uuid,
@@ -79,9 +79,9 @@ export const insertRide = async (fastify, r) => {
        route.g,
        ST_Buffer(route.g, $10::float8)::geography,
        $11::timestamptz, $12::int, $12::int, $13::jsonb, $14::bytea,
-       $15::decimal, $16::int, $17::jsonb
+       $15::decimal, $16::int, $17::jsonb,$18::decimal 
      FROM route
-     RETURNING id, status, departure_at, total_seats, seats_available, vehicle_id, distance_km, duration_mins, stops, created_at`,
+     RETURNING id, status, departure_at, total_seats, seats_available, vehicle_id, distance_km, duration_mins, stops,price_per_seat, created_at`,
     [
       r.driverId,
       r.vehicleId,
@@ -100,6 +100,7 @@ export const insertRide = async (fastify, r) => {
       r.distanceKm,
       r.durationMins,
       JSON.stringify(r.stops ?? []),
+      r.pricePerSeat ?? 0,
     ],
   );
   return rows[0];
@@ -143,41 +144,87 @@ export const findOwnRide = async (fastify, rideId, driverId) => {
 };
 
 // Only a published ride with nobody booked can be edited
+
 export const updateRide = async (fastify, rideId, driverId, f) => {
-  const { rows } = await fastify.db.query(
-    `UPDATE rides
-        SET departure_at     = COALESCE($3::timestamptz, departure_at),
-            total_seats      = COALESCE($4::int, total_seats),
-            seats_available  = COALESCE($4::int, seats_available),
-            preferences      = COALESCE($5::jsonb, preferences),
-            notes_ciphertext = COALESCE($6::bytea, notes_ciphertext),
-            updated_at       = now(),
-            route_geog       = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($7::text), 4326)::geography, route_geog),
-            distance_km      = COALESCE($8::decimal, distance_km),
-            duration_mins    = COALESCE($9::int, duration_mins),
-            stops            = COALESCE($10::jsonb, stops)
-      WHERE id = $1 AND driver_id = $2
-        AND status = 'published'
-        AND seats_available = total_seats
-      RETURNING id, status, departure_at, total_seats, seats_available, distance_km, duration_mins,stops`,
-    [
-      rideId,
-      driverId,
-      f.departureAt,
-      f.totalSeats,
-      f.preferences ? JSON.stringify(f.preferences) : null,
-      f.notesCiphertext,
-      f.route
-        ? JSON.stringify({ type: "LineString", coordinates: f.route })
-        : null,
-      f.distanceKm ?? null,
-      f.durationMins ?? null,
-      f.stops !== null && f.stops !== undefined
-        ? JSON.stringify(f.stops)
-        : null,
-    ],
-  );
-  return rows[0] || null;
+  console.log("\n========== UPDATE RIDE: REPOSITORY START ==========");
+
+  console.log("Ride ID:", rideId);
+  console.log("Driver ID:", driverId);
+  console.log("Received fields:", Object.keys(f));
+
+  const params = [
+    rideId,
+    driverId,
+    f.departureAt,
+    f.totalSeats,
+    f.preferences ? JSON.stringify(f.preferences) : null,
+    f.notesCiphertext,
+    f.route
+      ? JSON.stringify({ type: "LineString", coordinates: f.route })
+      : null,
+    f.distanceKm ?? null,
+    f.durationMins ?? null,
+    f.stops !== null && f.stops !== undefined ? JSON.stringify(f.stops) : null,
+    f.pricePerSeat ?? null,
+  ];
+
+  console.log("SQL parameter count:", params.length);
+  console.log("Departure:", f.departureAt);
+  console.log("Total seats:", f.totalSeats);
+  console.log("Distance:", f.distanceKm);
+  console.log("Duration:", f.durationMins);
+  console.log("Price per seat:", f.pricePerSeat);
+  console.log("Route provided:", !!f.route);
+  console.log("Stops provided:", f.stops !== undefined && f.stops !== null);
+
+  try {
+    console.log("Executing UPDATE query...");
+
+    const { rows, rowCount } = await fastify.db.query(
+      `UPDATE rides
+          SET departure_at     = COALESCE($3::timestamptz, departure_at),
+              total_seats      = COALESCE($4::int, total_seats),
+              seats_available  = COALESCE($4::int, seats_available),
+              preferences      = COALESCE($5::jsonb, preferences),
+              notes_ciphertext = COALESCE($6::bytea, notes_ciphertext),
+              updated_at       = now(),
+              route_geog       = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($7::text), 4326)::geography, route_geog),
+              distance_km      = COALESCE($8::decimal, distance_km),
+              duration_mins    = COALESCE($9::int, duration_mins),
+              stops            = COALESCE($10::jsonb, stops),
+              price_per_seat   = COALESCE($11::decimal, price_per_seat)
+        WHERE id = $1 AND driver_id = $2
+          AND status = 'published'
+          AND seats_available = total_seats
+        RETURNING id, status, departure_at, total_seats, seats_available,
+                  distance_km, duration_mins, stops, price_per_seat`,
+      params,
+    );
+
+    console.log("UPDATE QUERY EXECUTED");
+    console.log("Rows affected:", rowCount);
+    console.log("Returned ride:", rows[0] || null);
+
+    if (!rows[0]) {
+      console.log(
+        "UPDATE FAILED: No matching ride satisfied the WHERE conditions",
+      );
+    }
+
+    console.log("========== UPDATE RIDE: REPOSITORY END ==========\n");
+
+    return rows[0] || null;
+  } catch (error) {
+    console.error("\n========== UPDATE RIDE: DATABASE ERROR ==========");
+    console.error("Error message:", error.message);
+    console.error("Error code:", error.code);
+    console.error("Error detail:", error.detail);
+    console.error("Error constraint:", error.constraint);
+    console.error("Error stack:", error.stack);
+    console.error("========== END DATABASE ERROR ==========\n");
+
+    throw error;
+  }
 };
 
 export const cancelRide = async (fastify, rideId, driverId) => {
@@ -228,7 +275,7 @@ const VISIBLE_TO_PASSENGER = `
 
 const PASSENGER_RIDE_FIELDS = `
   r.id, r.status, r.departure_at, r.total_seats, r.seats_available,
-  r.distance_km, r.duration_mins,
+  r.distance_km, r.duration_mins,r.price_per_seat,
   r.preferences, r.notes_ciphertext, r.stops, r.created_at,
   ST_Y(r.origin_geog::geometry)      AS origin_lat,
   ST_X(r.origin_geog::geometry)      AS origin_lng,
@@ -291,11 +338,48 @@ export const findRideForPassenger = async (fastify, passengerId, rideId) => {
        FROM rides r
        JOIN users u ON u.id = r.driver_id
        LEFT JOIN vehicles v ON v.id = r.vehicle_id
-       LEFT JOIN places op ON op.id = r.origin_place_id     
+       LEFT JOIN places op ON op.id = r.origin_place_id
        LEFT JOIN places dp ON dp.id = r.destination_place_id
-      WHERE r.id = $2::uuid AND ${VISIBLE_TO_PASSENGER}`,
+      WHERE r.id = $2::uuid
+        AND (
+          (
+            r.status = 'published'
+            AND r.departure_at > now()
+            AND r.driver_id <> $1::uuid
+            AND EXISTS (
+              SELECT 1
+                FROM user_contacts uc
+               WHERE uc.matched_user_id = r.driver_id
+                 AND uc.owner_id = $1::uuid
+                 AND uc.is_hidden = false
+            )
+          )
+          OR
+          (
+            r.status = 'driving'
+            AND EXISTS (
+              SELECT 1
+                FROM ride_passengers rp
+               WHERE rp.ride_id = r.id
+                 AND rp.passenger_id = $1::uuid
+                 AND rp.cancelled_at IS NULL
+                 AND rp.dropped_off_at IS NULL
+                 AND (
+                   rp.status = 'accepted'
+                   OR rp.picked_up_at IS NOT NULL
+                 )
+            )
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1
+            FROM blocks b
+           WHERE (b.blocker_id = $1::uuid AND b.blocked_id = r.driver_id)
+              OR (b.blocker_id = r.driver_id AND b.blocked_id = $1::uuid)
+        )`,
     [passengerId, rideId],
   );
+
   return rows[0] || null;
 };
 

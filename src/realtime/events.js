@@ -6,5 +6,6 @@ export const EVENTS = {
   LEAVE: "leave",
   LOCATION: "location",
   RIDE_ENDED: "ride_ended",
+  BOOKING_CANCELLED: "booking_cancelled",
   ERROR: "error",
 };

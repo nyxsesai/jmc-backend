@@ -2,10 +2,16 @@ import { encrypt, decrypt } from "../../security/encryption.js";
 import { ApiError } from "../../utils/apiError.js";
 import * as authRepo from "../auth/auth.repository.js";
 import * as repo from "./rides.repository.js";
+import { env } from "../../config/env.js";
+import { broadcastToRide } from "../../realtime/socket.rooms.js";
+import { EVENTS } from "../../realtime/events.js";
+import { forgetRide } from "../location/location.service.js";
 
 const CORRIDOR_METERS = 500; // how far from the route a passenger can be picked up
 const OVERLAP_MINUTES = 60; // a driver can't publish two rides within this window
 const PAST_GRACE_MS = 5 * 60 * 1000;
+const RATE_PER_MILE = Number(env.RIDE_RATE_PER_MILE); // Provisional rate; confirm with senior
+const KM_TO_MILES = 0.621371;
 
 const parseFuture = (value) => {
   const d = new Date(value);
@@ -99,6 +105,13 @@ export const createRide = async (fastify, userId, body) => {
           [destination.lng, destination.lat],
         ];
 
+  const distanceKm = body.distance_km ?? 0;
+  const distanceMiles = distanceKm * KM_TO_MILES;
+  const totalFare = distanceMiles * RATE_PER_MILE;
+
+  const pricePerSeat =
+    totalSeats > 0 ? Math.round((totalFare / totalSeats) * 100) / 100 : 0;
+
   const ride = await repo.insertRide(fastify, {
     driverId: userId,
     vehicleId: vehicle.id,
@@ -114,6 +127,8 @@ export const createRide = async (fastify, userId, body) => {
     notesCiphertext: body.notes ? encrypt(body.notes) : null,
     distanceKm: body.distance_km ?? null,
     durationMins: body.duration_mins ?? null,
+    stops: body.stops ?? [],
+    pricePerSeat,
   });
   return ride;
 };
@@ -153,11 +168,28 @@ export const updateRide = async (fastify, userId, rideId, body) => {
     }
   }
 
+  // Recalculate fare using updated values or existing ride values
+  const updatedDistanceKm = body.distance_km ?? existing.distance_km;
+  const updatedTotalSeats = body.total_seats ?? existing.total_seats;
+
+  const distanceMiles = updatedDistanceKm * KM_TO_MILES;
+  const totalFare = distanceMiles * RATE_PER_MILE;
+
+  const updatedPricePerSeat =
+    updatedTotalSeats > 0
+      ? Math.round((totalFare / updatedTotalSeats) * 100) / 100
+      : 0;
+
   const updated = await repo.updateRide(fastify, rideId, userId, {
     departureAt,
     totalSeats: body.total_seats ?? null,
     preferences: body.preferences ?? null,
     notesCiphertext: body.notes ? encrypt(body.notes) : null,
+    route: body.route ?? null,
+    distanceKm: body.distance_km ?? null,
+    durationMins: body.duration_mins ?? null,
+    pricePerSeat: updatedPricePerSeat,
+    stops: body.stops !== undefined ? body.stops : null,
   });
   if (!updated) {
     throw ApiError.badRequest(
@@ -177,6 +209,8 @@ export const cancelRide = async (fastify, userId, rideId) => {
       "Only a draft or published ride can be cancelled",
     );
   }
+  broadcastToRide(rideId, { type: EVENTS.RIDE_ENDED, status: "cancelled" });
+  forgetRide(rideId);
   return cancelled;
 };
 
@@ -191,7 +225,7 @@ export const startRide = async (fastify, userId, rideId) => {
   const diffInMinutes = (departureTime.getTime() - now.getTime()) / (1000 * 60);
 
   // Rule: Cannot start more than 15 minutes before the scheduled departure
-  if (diffInMinutes > 15) {
+  if (diffInMinutes > env.START_RIDE_EARLY_MINS) {
     throw ApiError.badRequest(
       `You cannot start this ride yet. It is scheduled for ${departureTime.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })}.`,
     );
@@ -212,6 +246,8 @@ export const completeRide = async (fastify, userId, rideId) => {
   if (!completed) {
     throw ApiError.badRequest("Only a driving ride can be completed");
   }
+  broadcastToRide(rideId, { type: EVENTS.RIDE_ENDED, status: "completed" });
+  forgetRide(rideId);
   return completed;
 };
 

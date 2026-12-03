@@ -31,4 +31,10 @@ export const env = {
 
   PHONE_ENCRYPTION_KEY: process.env.PHONE_ENCRYPTION_KEY,
   PHONE_HMAC_SECRET: process.env.PHONE_HMAC_SECRET,
+
+  START_RIDE_EARLY_MINS: parseInt(
+    process.env.START_RIDE_EARLY_MINS || "15",
+    10,
+  ),
+  RIDE_RATE_PER_MILE: Number(process.env.RIDE_RATE_PER_MILE ?? 10),
 };

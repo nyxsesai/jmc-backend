@@ -6,11 +6,13 @@ export const send = (socket, payload) => {
   if (socket.readyState === 1) socket.send(JSON.stringify(payload));
 };
 
-export const joinRoom = (rideId, socket) => {
+export const joinRoom = (rideId, socket, role) => {
   if (!rooms.has(rideId)) rooms.set(rideId, new Set());
+
   rooms.get(rideId).add(socket);
+
   socket.ctx.rideId = rideId;
-  socket.ctx.role = "passenger";
+  socket.ctx.role = role;
 };
 
 export const leaveRoom = (socket) => {
@@ -27,17 +29,22 @@ export const broadcastToRide = (rideId, payload) => {
   const room = rooms.get(rideId);
   if (!room) return;
 
-  console.log(
-    `[WebSocket] Broadcasting to ${room.size} passengers in ride ${rideId}`,
-  );
-
-  for (const s of room) {
-    console.log("[WebSocket] Passenger socket state:", s.readyState);
-    send(s, payload);
+  for (const socket of room) {
+    send(socket, payload);
   }
 };
 
-export const revokePassengerFromRide = (rideId, passengerId) => {
+const REVOKE_MESSAGES = {
+  cancelled: "Your booking has been cancelled",
+  dropped_off: "You have been dropped off",
+  blocked: "You can no longer track this ride",
+};
+
+export const revokePassengerFromRide = (
+  rideId,
+  passengerId,
+  reason = "cancelled",
+) => {
   const room = rooms.get(rideId);
   if (!room) return 0;
 
@@ -51,7 +58,8 @@ export const revokePassengerFromRide = (rideId, passengerId) => {
       send(socket, {
         type: EVENTS.BOOKING_CANCELLED,
         ride_id: rideId,
-        message: "Your booking has been cancelled",
+        reason,
+        message: REVOKE_MESSAGES[reason] ?? REVOKE_MESSAGES.cancelled,
       });
 
       leaveRoom(socket);
@@ -60,4 +68,16 @@ export const revokePassengerFromRide = (rideId, passengerId) => {
   }
 
   return removed;
+};
+
+export const closeRoom = (rideId, payload) => {
+  const room = rooms.get(rideId);
+  if (!room) return 0;
+
+  const sockets = [...room];
+  for (const socket of sockets) {
+    send(socket, payload);
+    leaveRoom(socket); // removes from room, clears ctx.rideId/role
+  }
+  return sockets.length;
 };

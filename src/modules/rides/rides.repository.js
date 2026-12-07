@@ -15,7 +15,7 @@ export const findDriverVehicle = async (fastify, userId, vehicleId) => {
     `SELECT id, total_seats FROM vehicles
       WHERE user_id = $1 AND is_active = true
         AND ($2::uuid IS NULL OR id = $2::uuid)
-      ORDER BY id
+      ORDER BY created_at DESC
       LIMIT 1`,
     [userId, vehicleId || null],
   );

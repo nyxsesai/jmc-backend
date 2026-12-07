@@ -1,5 +1,6 @@
 import * as repo from "./ride-requests.repository.js";
 import { ApiError } from "../../utils/apiError.js";
+import { CURRENCY } from "../../config/constants.js";
 
 // 1. Create booking request
 export const createRequest = async (fastify, rideId, passengerId, data) => {
@@ -52,6 +53,7 @@ export const createRequest = async (fastify, rideId, passengerId, data) => {
       ...request,
       price_per_seat: pricePerSeat,
       estimated_total_fare: estimatedTotalFare,
+      currency: CURRENCY,
     };
   } catch (err) {
     if (err.code === "23505") {
@@ -113,7 +115,12 @@ export const rejectRequest = async (fastify, requestId, driverId) => {
 };
 
 // 4. List pending requests for a specific ride
-export const listPendingRequests = async (fastify, rideId) => {
+export const listPendingRequests = async (fastify, rideId, driverId) => {
+  const ride = await repo.findRideOwner(fastify, rideId);
+  if (!ride) throw ApiError.notFound("Ride not found");
+  if (ride.driver_id !== driverId) {
+    throw ApiError.forbidden("You are not authorized to view these requests");
+  }
   const { rows } = await fastify.db.query(
     `SELECT 
        r.id, 

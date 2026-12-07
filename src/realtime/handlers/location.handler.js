@@ -26,9 +26,5 @@ export const handleLocation = async (fastify, socket, msg) => {
       message: "Ride is not in progress",
     });
   }
-
-  fastify.log.info(
-    ` GPS Update received for Ride ${rideId} from Driver ${userId}. Lat: ${update.lat}, Lng: ${update.lng}`,
-  );
   broadcastToRide(rideId, { type: EVENTS.LOCATION, ...update });
 };

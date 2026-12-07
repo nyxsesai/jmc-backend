@@ -1,3 +1,5 @@
+import { CURRENCY } from "../../config/constants.js";
+
 // 1. Get ride details before creating a request
 export const findRideForRequest = async (fastify, rideId) => {
   const { rows } = await fastify.db.query(
@@ -327,6 +329,7 @@ export const listMyRequests = async (fastify, passengerId, limit, offset) => {
        rr.created_at,
        ri.departure_at,
        ri.price_per_seat,
+       $4::text AS currency,
        u.full_name AS driver_name
      FROM ride_requests rr
      JOIN rides ri ON ri.id = rr.ride_id
@@ -335,7 +338,7 @@ export const listMyRequests = async (fastify, passengerId, limit, offset) => {
      WHERE rr.passenger_id = $1
      ORDER BY rr.created_at DESC, rr.id DESC
      LIMIT $2 OFFSET $3`,
-    [passengerId, limit, offset],
+    [passengerId, limit, offset, CURRENCY],
   );
 
   return rows;
@@ -370,7 +373,7 @@ ROUND(
   2
 ) AS estimated_total_fare,
 
-'INR' AS currency,
+$4::text AS currency,
        rr.call_back_requested,
        rr.created_at,
        u.full_name AS passenger_name,
@@ -389,7 +392,7 @@ ROUND(
        AND rr.status = 'pending'
      ORDER BY rr.created_at DESC, rr.id DESC
      LIMIT $2 OFFSET $3`,
-    [driverId, limit, offset],
+    [driverId, limit, offset, CURRENCY],
   );
 
   return rows;
@@ -460,7 +463,7 @@ export const listAcceptedBookings = async (
          (rp.price_per_seat * rp.seats_reserved)::numeric,
          2
        ) AS total_fare,
-       'INR' AS currency,
+       $5::text AS currency,
 
        u.full_name AS passenger_name,
 
@@ -520,7 +523,7 @@ export const listAcceptedBookings = async (
 
      ORDER BY r.departure_at ASC, rp.id ASC
      LIMIT $3 OFFSET $4`,
-    [driverId, category, limit, offset],
+    [driverId, category, limit, offset, CURRENCY],
   );
 
   return rows;

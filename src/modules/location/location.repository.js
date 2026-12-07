@@ -26,6 +26,12 @@ export const canWatchRide = async (fastify, rideId, userId) => {
               OR (b.blocker_id = r.driver_id AND b.blocked_id = $2::uuid))`,
     [rideId, userId],
   );
+  fastify.log.info({
+    event: "CAN_WATCH_QUERY_RESULT",
+    rideId,
+    userId,
+    rowCount,
+  });
   return rowCount > 0;
 };
 

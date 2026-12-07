@@ -69,7 +69,7 @@ export const pickupPassenger = async (fastify, passengerId, driverId) => {
 
 // Driver marks a passenger as dropped off
 export const dropoffPassenger = async (fastify, passengerId, driverId) => {
-  const { rowCount } = await fastify.db.query(
+  const { rows } = await fastify.db.query(
     `UPDATE ride_passengers rp
      SET status = 'dropped_off',
          dropped_off_at = now()
@@ -81,11 +81,11 @@ export const dropoffPassenger = async (fastify, passengerId, driverId) => {
        AND rp.picked_up_at IS NOT NULL
        AND rp.dropped_off_at IS NULL
        AND r.status = 'driving'
-     RETURNING rp.id`,
+     RETURNING rp.ride_id AS "rideId", rp.passenger_id AS "userId"`,
     [passengerId, driverId],
   );
 
-  return rowCount > 0;
+  return rows[0] || null;
 };
 
 // Passenger cancels their confirmed booking

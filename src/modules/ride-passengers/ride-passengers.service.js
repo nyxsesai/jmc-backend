@@ -34,11 +34,14 @@ export const pickupPassenger = async (fastify, passengerId, driverId) => {
 
 // Driver marks a passenger as dropped off
 export const dropoffPassenger = async (fastify, passengerId, driverId) => {
-  const success = await repo.dropoffPassenger(fastify, passengerId, driverId);
+  const result = await repo.dropoffPassenger(fastify, passengerId, driverId);
 
-  if (!success) {
+  if (!result) {
     throw ApiError.notFound("Passenger not found or already dropped off");
   }
+
+  // Stop this passenger from seeing the driver's live location
+  revokePassengerFromRide(result.rideId, result.userId, "dropped_off");
 
   return true;
 };

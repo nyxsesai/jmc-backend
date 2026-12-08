@@ -36,5 +36,20 @@ export const env = {
     process.env.START_RIDE_EARLY_MINS || "15",
     10,
   ),
-  RIDE_RATE_PER_MILE: Number(process.env.RIDE_RATE_PER_MILE ?? 10),
+  RIDE_RATE_PER_MILE: Number(process.env.RIDE_RATE_PER_MILE ?? 0.12),
+
+  RIDE_SEARCH_RADIUS_MIN_METERS: parseInt(
+    process.env.RIDE_SEARCH_RADIUS_MIN_METERS || "100",
+    10,
+  ),
+
+  RIDE_SEARCH_RADIUS_MAX_METERS: parseInt(
+    process.env.RIDE_SEARCH_RADIUS_MAX_METERS || "16093",
+    10,
+  ),
+
+  RIDE_SEARCH_RADIUS_DEFAULT_METERS: parseInt(
+    process.env.RIDE_SEARCH_RADIUS_DEFAULT_METERS || "5000",
+    10,
+  ),
 };

@@ -1,3 +1,4 @@
+import { env } from "../../config/env.js";
 const point = {
   type: "object",
   required: ["lat", "lng"],
@@ -22,6 +23,17 @@ const idParam = {
   type: "object",
   required: ["id"],
   properties: { id: { type: "string", format: "uuid" } },
+};
+
+export const getItinerarySchema = {
+  params: {
+    type: "object",
+    required: ["rideId"],
+    properties: {
+      rideId: { type: "string", format: "uuid" },
+    },
+    additionalProperties: false,
+  },
 };
 
 export const createRideSchema = {
@@ -121,9 +133,9 @@ export const searchRidesSchema = {
       dropoff_lng: { type: "number", minimum: -180, maximum: 180 },
       radius_meters: {
         type: "integer",
-        minimum: 100,
-        maximum: 10000,
-        default: 5000,
+        minimum: env.RIDE_SEARCH_RADIUS_MIN_METERS,
+        maximum: env.RIDE_SEARCH_RADIUS_MAX_METERS,
+        default: env.RIDE_SEARCH_RADIUS_DEFAULT_METERS,
       },
     },
   },

@@ -107,6 +107,7 @@ export const createRide = async (fastify, userId, body) => {
         ];
 
   const distanceKm = body.distance_km ?? 0;
+
   const distanceMiles = distanceKm * KM_TO_MILES;
   const totalFare = distanceMiles * RATE_PER_MILE;
 
@@ -273,7 +274,7 @@ export const completeRide = async (fastify, userId, rideId) => {
 export const searchRides = async (fastify, userId, query) => {
   const pickup = { lat: query.pickup_lat, lng: query.pickup_lng };
   const dropoff = { lat: query.dropoff_lat, lng: query.dropoff_lng };
-  const radius = query.radius_meters || 5000;
+  const radius = query.radius_meters ?? env.RIDE_SEARCH_RADIUS_DEFAULT_METERS;
 
   const rides = await repo.findAvailableRides(
     fastify,
@@ -294,4 +295,101 @@ export const getRideDetails = async (fastify, userId, rideId) => {
   const ride = await repo.findRideForPassenger(fastify, userId, rideId);
   if (!ride) throw ApiError.notFound("Ride not found");
   return withNotes(ride);
+};
+
+export const getRideItinerary = async (fastify, userId, rideId) => {
+  // Verify that the ride exists and the logged-in user is its driver.
+  const ride = await repo.findRideForItinerary(fastify, rideId, userId);
+
+  if (!ride) {
+    throw ApiError.notFound("Ride not found");
+  }
+
+  // Retrieve scheduled stops and accepted passengers' pickup/drop-off points.
+  const points = await repo.getItineraryPoints(fastify, rideId);
+
+  // Add origin and destination to the itinerary.
+  const itinerary = [
+    {
+      type: "origin",
+      name: ride.origin_name || "Origin",
+      lat: Number(ride.origin_lat),
+      lng: Number(ride.origin_lng),
+      route_position: 0,
+      passenger_id: null,
+      passenger_name: null,
+      passenger_status: null,
+      picked_up_at: null,
+      dropped_off_at: null,
+    },
+    ...points.map((point) => ({
+      ...point,
+      lat: Number(point.lat),
+      lng: Number(point.lng),
+      route_position: Number(point.route_position),
+    })),
+    {
+      type: "destination",
+      name: ride.destination_name || "Destination",
+      lat: Number(ride.destination_lat),
+      lng: Number(ride.destination_lng),
+      route_position: 1,
+      passenger_id: null,
+      passenger_name: null,
+      passenger_status: null,
+      picked_up_at: null,
+      dropped_off_at: null,
+    },
+  ];
+
+  // Sort points by their position along the published route.
+  itinerary.sort((a, b) => {
+    const positionDifference = a.route_position - b.route_position;
+
+    if (Math.abs(positionDifference) > 0.000000001) {
+      return positionDifference;
+    }
+
+    // For the same passenger, pickup must come before drop-off.
+    if (a.passenger_id && a.passenger_id === b.passenger_id) {
+      if (a.type === "passenger_pickup") return -1;
+      if (b.type === "passenger_pickup") return 1;
+    }
+
+    // Keep origin first and destination last at equal positions.
+    const priority = {
+      origin: 0,
+      passenger_pickup: 1,
+      scheduled_stop: 2,
+      passenger_dropoff: 3,
+      destination: 4,
+    };
+
+    return (priority[a.type] ?? 5) - (priority[b.type] ?? 5);
+  });
+
+  // Find the next incomplete itinerary point.
+  const nextStop = itinerary.find((point) => {
+    if (point.type === "passenger_pickup") {
+      return !point.picked_up_at;
+    }
+
+    if (point.type === "passenger_dropoff") {
+      return !point.dropped_off_at;
+    }
+
+    if (point.type === "scheduled_stop") {
+      return true;
+    }
+
+    return false;
+  });
+
+  return {
+    ride_id: rideId,
+    ride_status: ride.status,
+    currency: CURRENCY,
+    itinerary,
+    next_stop: nextStop || null,
+  };
 };

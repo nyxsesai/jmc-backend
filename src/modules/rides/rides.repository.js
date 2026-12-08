@@ -143,6 +143,156 @@ export const findOwnRide = async (fastify, rideId, driverId) => {
   return rows[0] || null;
 };
 
+export const findRideForItinerary = async (fastify, rideId, userId) => {
+  const { rows } = await fastify.db.query(
+    `SELECT
+       ${RIDE_FIELDS},
+       u.full_name AS driver_name,
+       ST_AsGeoJSON(r.route_geog::geometry)::json AS route
+     FROM rides r
+     LEFT JOIN places op ON op.id = r.origin_place_id
+     LEFT JOIN places dp ON dp.id = r.destination_place_id
+     LEFT JOIN users u ON u.id = r.driver_id
+     WHERE r.id = $1
+       AND (
+         -- Ride owner/driver
+         r.driver_id = $2::uuid
+
+         OR
+
+         -- Passenger with an active accepted booking
+         (
+           r.status IN ('published', 'driving')
+           AND EXISTS (
+             SELECT 1
+             FROM ride_passengers rp
+             WHERE rp.ride_id = r.id
+               AND rp.passenger_id = $2::uuid
+               AND rp.cancelled_at IS NULL
+               AND rp.dropped_off_at IS NULL
+               AND (
+                 rp.status = 'accepted'
+                 OR rp.picked_up_at IS NOT NULL
+               )
+           )
+         )
+       )`,
+    [rideId, userId],
+  );
+
+  return rows[0] || null;
+};
+
+export const getItineraryPoints = async (fastify, rideId) => {
+  const { rows } = await fastify.db.query(
+    `WITH ride AS (
+       SELECT id, route_geog, stops
+       FROM rides
+       WHERE id = $1
+     ),
+
+     scheduled_stops AS (
+       SELECT
+         'scheduled_stop'::text AS type,
+         NULL::uuid AS passenger_id,
+         NULL::text AS passenger_name,
+         s.stop->>'name' AS name,
+         (s.stop->>'lat')::float8 AS lat,
+         (s.stop->>'lng')::float8 AS lng,
+
+         ST_LineLocatePoint(
+           r.route_geog::geometry,
+           ST_SetSRID(
+             ST_MakePoint(
+               (s.stop->>'lng')::float8,
+               (s.stop->>'lat')::float8
+             ),
+             4326
+           )
+         ) AS route_position,
+
+         NULL::timestamptz AS picked_up_at,
+         NULL::timestamptz AS dropped_off_at,
+         NULL::text AS passenger_status,
+         s.ordinality AS order_index
+
+       FROM ride r
+       CROSS JOIN LATERAL jsonb_array_elements(
+         COALESCE(r.stops, '[]'::jsonb)
+       ) WITH ORDINALITY AS s(stop, ordinality)
+     ),
+
+     passenger_stops AS (
+       SELECT
+         'passenger_pickup'::text AS type,
+         rp.id AS passenger_id,
+         u.full_name AS passenger_name,
+         COALESCE(pickup_place.label, 'Passenger pickup') AS name,
+
+         ST_Y(rp.pickup_geog::geometry) AS lat,
+         ST_X(rp.pickup_geog::geometry) AS lng,
+
+         ST_LineLocatePoint(
+           r.route_geog::geometry,
+           rp.pickup_geog::geometry
+         ) AS route_position,
+
+         rp.picked_up_at,
+         rp.dropped_off_at,
+         rp.status::text AS passenger_status,
+         0::bigint AS order_index
+
+       FROM ride r
+       JOIN ride_passengers rp ON rp.ride_id = r.id
+       JOIN users u ON u.id = rp.passenger_id
+       LEFT JOIN ride_requests rr ON rr.id = rp.request_id
+       LEFT JOIN places pickup_place ON pickup_place.id = rr.pickup_place_id
+
+       WHERE rp.cancelled_at IS NULL
+         AND rp.status IN ('accepted', 'dropped_off')
+         AND rp.pickup_geog IS NOT NULL
+
+       UNION ALL
+
+       SELECT
+         'passenger_dropoff'::text AS type,
+         rp.id AS passenger_id,
+         u.full_name AS passenger_name,
+         COALESCE(dropoff_place.label, 'Passenger drop-off') AS name,
+
+         ST_Y(rp.dropoff_geog::geometry) AS lat,
+         ST_X(rp.dropoff_geog::geometry) AS lng,
+
+         ST_LineLocatePoint(
+           r.route_geog::geometry,
+           rp.dropoff_geog::geometry
+         ) AS route_position,
+
+         rp.picked_up_at,
+         rp.dropped_off_at,
+         rp.status::text AS passenger_status,
+         0::bigint AS order_index
+
+       FROM ride r
+       JOIN ride_passengers rp ON rp.ride_id = r.id
+       JOIN users u ON u.id = rp.passenger_id
+       LEFT JOIN ride_requests rr ON rr.id = rp.request_id
+       LEFT JOIN places dropoff_place ON dropoff_place.id = rr.dropoff_place_id
+
+       WHERE rp.cancelled_at IS NULL
+         AND rp.status IN ('accepted', 'dropped_off')
+         AND rp.dropoff_geog IS NOT NULL
+     )
+
+     SELECT * FROM scheduled_stops
+     UNION ALL
+     SELECT * FROM passenger_stops`,
+    [rideId],
+  );
+
+  return rows;
+};
+
 // Only a published ride with nobody booked can be edited
 
 export const updateRide = async (fastify, rideId, driverId, f) => {

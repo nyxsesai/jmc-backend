@@ -73,3 +73,13 @@ export const detailsHandler = async (request, reply) => {
   );
   return reply.send(success(result));
 };
+
+export const itineraryHandler = async (request, reply) => {
+  const result = await service.getRideItinerary(
+    request.server,
+    request.user.userId,
+    request.params.rideId,
+  );
+
+  return reply.send(success(result));
+};

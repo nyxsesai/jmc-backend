@@ -95,6 +95,12 @@ export default async function ridesRoutes(fastify) {
     handler: requestController.listPendingHandler,
   });
 
+  fastify.get("/:rideId/itinerary", {
+    preHandler: [fastify.authenticate],
+    schema: schema.getItinerarySchema,
+    handler: controller.itineraryHandler,
+  });
+
   fastify.get("/:id", {
     preHandler: [fastify.authenticate],
     schema: schema.cancelRideSchema,

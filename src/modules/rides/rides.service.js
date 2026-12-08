@@ -113,14 +113,6 @@ export const createRide = async (fastify, userId, body) => {
 
   const pricePerSeat =
     totalSeats > 0 ? Math.round((totalFare / totalSeats) * 100) / 100 : 0;
-  console.log("FARE DEBUG:", {
-    distanceKm,
-    totalSeats,
-    ratePerMile: RATE_PER_MILE,
-    distanceMiles,
-    totalFare,
-    pricePerSeat,
-  });
 
   const durationMins =
     body.duration_mins ??

@@ -101,6 +101,12 @@ export default async function ridesRoutes(fastify) {
     handler: controller.itineraryHandler,
   });
 
+  fastify.patch("/:id/stops/:stopId/visit", {
+    preHandler: [fastify.authenticate],
+    schema: schema.visitStopSchema,
+    handler: controller.visitStopHandler,
+  });
+
   fastify.get("/:id", {
     preHandler: [fastify.authenticate],
     schema: schema.cancelRideSchema,

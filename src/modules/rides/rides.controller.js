@@ -83,3 +83,14 @@ export const itineraryHandler = async (request, reply) => {
 
   return reply.send(success(result));
 };
+
+export const visitStopHandler = async (request, reply) => {
+  const result = await service.markStopVisited(
+    request.server,
+    request.user.userId,
+    request.params.id,
+    request.params.stopId,
+  );
+
+  return reply.send(success(result));
+};

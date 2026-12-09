@@ -7,12 +7,20 @@ import { closeRoom } from "../../realtime/socket.rooms.js";
 import { EVENTS } from "../../realtime/events.js";
 import { forgetRide } from "../location/location.service.js";
 import { CURRENCY } from "../../config/constants.js";
+import { randomUUID } from "node:crypto";
 
 const CORRIDOR_METERS = 500; // how far from the route a passenger can be picked up
 const OVERLAP_MINUTES = 60; // a driver can't publish two rides within this window
 const PAST_GRACE_MS = 5 * 60 * 1000;
 const RATE_PER_MILE = Number(env.RIDE_RATE_PER_MILE); // Provisional rate; confirm with senior
 const KM_TO_MILES = 0.621371;
+
+const normalizeStops = (stops = []) =>
+  stops.map((stop) => ({
+    ...stop,
+    id: randomUUID(),
+    visited_at: null,
+  }));
 
 const parseFuture = (value) => {
   const d = new Date(value);
@@ -86,10 +94,19 @@ export const createRide = async (fastify, userId, body) => {
   }
 
   // Seats default to the vehicle's seats and can't exceed them
-  const totalSeats = body.total_seats ?? vehicle.total_seats;
-  if (totalSeats > vehicle.total_seats) {
+  const companionCount = body.companion_count ?? 0;
+
+  const maxBookableSeats = vehicle.total_seats - companionCount;
+
+  if (maxBookableSeats < 1) {
+    throw ApiError.badRequest("At least one passenger seat must be available");
+  }
+
+  const totalSeats = body.total_seats ?? maxBookableSeats;
+
+  if (totalSeats < 1 || totalSeats > maxBookableSeats) {
     throw ApiError.badRequest(
-      `Your vehicle has only ${vehicle.total_seats} seats`,
+      `Maximum bookable seats for this vehicle is ${maxBookableSeats}`,
     );
   }
 
@@ -129,11 +146,12 @@ export const createRide = async (fastify, userId, body) => {
     corridorMeters: CORRIDOR_METERS,
     departureAt,
     totalSeats,
+    companionCount,
     preferences: body.preferences ?? {},
     notesCiphertext: body.notes ? encrypt(body.notes) : null,
     distanceKm: body.distance_km ?? null,
     durationMins: durationMins,
-    stops: body.stops ?? [],
+    stops: normalizeStops(body.stops ?? []),
     pricePerSeat,
   });
   return ride;
@@ -148,14 +166,26 @@ export const updateRide = async (fastify, userId, rideId, body) => {
   const existing = await repo.findOwnRide(fastify, rideId, userId);
   if (!existing) throw ApiError.notFound("Ride not found");
 
-  if (body.total_seats !== undefined) {
-    const vehicleSeats = await repo.getVehicleSeats(
-      fastify,
-      existing.vehicle_id,
+  const vehicleSeats = await repo.getVehicleSeats(fastify, existing.vehicle_id);
+
+  if (vehicleSeats === null) {
+    throw ApiError.badRequest("Vehicle not found");
+  }
+
+  const companionCount = body.companion_count ?? existing.companion_count ?? 0;
+
+  const maxBookableSeats = vehicleSeats - companionCount;
+
+  if (maxBookableSeats < 1) {
+    throw ApiError.badRequest("At least one passenger seat must be available");
+  }
+
+  const totalSeats = body.total_seats ?? existing.total_seats;
+
+  if (totalSeats < 1 || totalSeats > maxBookableSeats) {
+    throw ApiError.badRequest(
+      `Maximum bookable seats for this vehicle is ${maxBookableSeats}`,
     );
-    if (vehicleSeats !== null && body.total_seats > vehicleSeats) {
-      throw ApiError.badRequest(`Your vehicle has only ${vehicleSeats} seats`);
-    }
   }
 
   let departureAt = null;
@@ -195,13 +225,14 @@ export const updateRide = async (fastify, userId, rideId, body) => {
   const updated = await repo.updateRide(fastify, rideId, userId, {
     departureAt,
     totalSeats: body.total_seats ?? null,
+    companionCount: body.companion_count ?? null,
     preferences: body.preferences ?? null,
     notesCiphertext: body.notes ? encrypt(body.notes) : null,
     route: body.route ?? null,
     distanceKm: body.distance_km ?? null,
     durationMins: updatedDurationMins,
     pricePerSeat: updatedPricePerSeat,
-    stops: body.stops !== undefined ? body.stops : null,
+    stops: body.stops !== undefined ? normalizeStops(body.stops) : null,
   });
   if (!updated) {
     throw ApiError.badRequest(
@@ -379,7 +410,7 @@ export const getRideItinerary = async (fastify, userId, rideId) => {
     }
 
     if (point.type === "scheduled_stop") {
-      return true;
+      return !point.visited_at;
     }
 
     return false;
@@ -391,5 +422,44 @@ export const getRideItinerary = async (fastify, userId, rideId) => {
     currency: CURRENCY,
     itinerary,
     next_stop: nextStop || null,
+  };
+};
+
+export const markStopVisited = async (fastify, userId, rideId, stopId) => {
+  // Verify that the logged-in user owns this ride.
+  const ride = await repo.findOwnRide(fastify, rideId, userId);
+
+  if (!ride) {
+    throw ApiError.notFound("Ride not found");
+  }
+
+  // Scheduled stops can only be marked during an active ride.
+  if (ride.status !== "driving") {
+    throw ApiError.badRequest(
+      "Scheduled stops can only be marked visited while the ride is in progress",
+    );
+  }
+
+  const result = await repo.markScheduledStopVisited(
+    fastify,
+    rideId,
+    userId,
+    stopId,
+  );
+
+  if (!result) {
+    throw ApiError.notFound("Scheduled stop not found");
+  }
+
+  const visitedStop = result.stops.find((stop) => stop.id === stopId);
+
+  if (!visitedStop) {
+    throw ApiError.notFound("Scheduled stop not found");
+  }
+
+  return {
+    ride_id: rideId,
+    stop_id: stopId,
+    visited_at: visitedStop.visited_at,
   };
 };

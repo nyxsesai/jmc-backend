@@ -36,6 +36,18 @@ export const getItinerarySchema = {
   },
 };
 
+export const visitStopSchema = {
+  params: {
+    type: "object",
+    required: ["id", "stopId"],
+    properties: {
+      id: { type: "string", format: "uuid" },
+      stopId: { type: "string", format: "uuid" },
+    },
+    additionalProperties: false,
+  },
+};
+
 export const createRideSchema = {
   body: {
     type: "object",
@@ -70,6 +82,12 @@ export const createRideSchema = {
         items: stop,
       },
       price_per_seat: { type: "number", minimum: 0 },
+      companion_count: {
+        type: "integer",
+        minimum: 0,
+        maximum: 7,
+        default: 0,
+      },
     },
   },
 };
@@ -102,6 +120,11 @@ export const updateRideSchema = {
         type: "array",
         maxItems: 10,
         items: stop,
+      },
+      companion_count: {
+        type: "integer",
+        minimum: 0,
+        maximum: 7,
       },
     },
   },

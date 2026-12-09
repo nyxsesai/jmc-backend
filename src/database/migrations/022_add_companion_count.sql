@@ -1,0 +1,3 @@
+ALTER TABLE rides
+ADD COLUMN companion_count INTEGER NOT NULL DEFAULT 0
+CHECK (companion_count BETWEEN 0 AND 7);

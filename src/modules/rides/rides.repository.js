@@ -1,7 +1,7 @@
 const RIDE_FIELDS = `
   r.id, r.driver_id, r.status, r.departure_at, r.total_seats, r.seats_available,
   r.vehicle_id, r.origin_place_id, r.destination_place_id,
-  r.distance_km, r.duration_mins, r.price_per_seat,
+  r.distance_km, r.duration_mins, r.price_per_seat,r.companion_count,
   ST_Y(r.origin_geog::geometry)      AS origin_lat,
   ST_X(r.origin_geog::geometry)      AS origin_lng,
   ST_Y(r.destination_geog::geometry) AS destination_lat,
@@ -70,7 +70,7 @@ export const insertRide = async (fastify, r) => {
        driver_id, vehicle_id, origin_place_id, destination_place_id,
        origin_geog, destination_geog, route_geog, corridor_geog,
        departure_at, total_seats, seats_available, preferences, notes_ciphertext,
-       distance_km, duration_mins,stops, price_per_seat
+       distance_km, duration_mins,stops, price_per_seat, companion_count
      )
      SELECT
        $1::uuid, $2::uuid, $3::uuid, $4::uuid,
@@ -79,9 +79,9 @@ export const insertRide = async (fastify, r) => {
        route.g,
        ST_Buffer(route.g, $10::float8)::geography,
        $11::timestamptz, $12::int, $12::int, $13::jsonb, $14::bytea,
-       $15::decimal, $16::int, $17::jsonb,$18::decimal 
+       $15::decimal, $16::int, $17::jsonb,$18::decimal, $19::int 
      FROM route
-     RETURNING id, status, departure_at, total_seats, seats_available, vehicle_id, distance_km, duration_mins, stops,price_per_seat, created_at`,
+     RETURNING id, status, departure_at, total_seats, seats_available, vehicle_id, distance_km, duration_mins, stops,price_per_seat, companion_count, created_at`,
     [
       r.driverId,
       r.vehicleId,
@@ -101,6 +101,7 @@ export const insertRide = async (fastify, r) => {
       r.durationMins,
       JSON.stringify(r.stops ?? []),
       r.pricePerSeat ?? 0,
+      r.companionCount ?? 0,
     ],
   );
   return rows[0];
@@ -194,6 +195,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
      scheduled_stops AS (
        SELECT
          'scheduled_stop'::text AS type,
+         (s.stop->>'id')::uuid AS id,
          NULL::uuid AS passenger_id,
          NULL::text AS passenger_name,
          s.stop->>'name' AS name,
@@ -214,6 +216,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
          NULL::timestamptz AS picked_up_at,
          NULL::timestamptz AS dropped_off_at,
          NULL::text AS passenger_status,
+         (s.stop->>'visited_at')::timestamptz AS visited_at,
          s.ordinality AS order_index
 
        FROM ride r
@@ -225,6 +228,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
      passenger_stops AS (
        SELECT
          'passenger_pickup'::text AS type,
+         NULL::uuid AS id,
          rp.id AS passenger_id,
          u.full_name AS passenger_name,
          COALESCE(pickup_place.label, 'Passenger pickup') AS name,
@@ -240,6 +244,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
          rp.picked_up_at,
          rp.dropped_off_at,
          rp.status::text AS passenger_status,
+         NULL::timestamptz AS visited_at,
          0::bigint AS order_index
 
        FROM ride r
@@ -256,6 +261,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
 
        SELECT
          'passenger_dropoff'::text AS type,
+         NULL::uuid AS id,
          rp.id AS passenger_id,
          u.full_name AS passenger_name,
          COALESCE(dropoff_place.label, 'Passenger drop-off') AS name,
@@ -271,6 +277,7 @@ export const getItineraryPoints = async (fastify, rideId) => {
          rp.picked_up_at,
          rp.dropped_off_at,
          rp.status::text AS passenger_status,
+         NULL::timestamptz AS visited_at,
          0::bigint AS order_index
 
        FROM ride r
@@ -291,6 +298,58 @@ export const getItineraryPoints = async (fastify, rideId) => {
   );
 
   return rows;
+};
+
+export const markScheduledStopVisited = async (
+  fastify,
+  rideId,
+  driverId,
+  stopId,
+) => {
+  const { rows } = await fastify.db.query(
+    `UPDATE rides r
+     SET stops = (
+       SELECT COALESCE(
+         jsonb_agg(
+           CASE
+             WHEN s.stop->>'id' = $3 THEN
+               jsonb_set(
+                 s.stop,
+                 '{visited_at}',
+                 CASE
+                   WHEN NULLIF(s.stop->>'visited_at', '') IS NULL
+                     OR s.stop->'visited_at' = 'null'::jsonb
+                   THEN to_jsonb(now()::text)
+                   ELSE s.stop->'visited_at'
+                 END,
+                 true
+               )
+             ELSE s.stop
+           END
+           ORDER BY s.ordinality
+         ),
+         '[]'::jsonb
+       )
+       FROM jsonb_array_elements(
+         COALESCE(r.stops, '[]'::jsonb)
+       ) WITH ORDINALITY AS s(stop, ordinality)
+     ),
+     updated_at = now()
+     WHERE r.id = $1
+       AND r.driver_id = $2
+       AND r.status = 'driving'
+       AND EXISTS (
+         SELECT 1
+         FROM jsonb_array_elements(
+           COALESCE(r.stops, '[]'::jsonb)
+         ) AS s(stop)
+         WHERE s.stop->>'id' = $3
+       )
+     RETURNING r.id AS ride_id, r.stops`,
+    [rideId, driverId, stopId],
+  );
+
+  return rows[0] || null;
 };
 
 // Only a published ride with nobody booked can be edited
@@ -316,6 +375,7 @@ export const updateRide = async (fastify, rideId, driverId, f) => {
     f.durationMins ?? null,
     f.stops !== null && f.stops !== undefined ? JSON.stringify(f.stops) : null,
     f.pricePerSeat ?? null,
+    f.companionCount ?? null,
   ];
 
   console.log("SQL parameter count:", params.length);
@@ -342,12 +402,13 @@ export const updateRide = async (fastify, rideId, driverId, f) => {
               distance_km      = COALESCE($8::decimal, distance_km),
               duration_mins    = COALESCE($9::int, duration_mins),
               stops            = COALESCE($10::jsonb, stops),
-              price_per_seat   = COALESCE($11::decimal, price_per_seat)
+              price_per_seat   = COALESCE($11::decimal, price_per_seat),
+              companion_count = COALESCE($12::int, companion_count)
         WHERE id = $1 AND driver_id = $2
           AND status = 'published'
           AND seats_available = total_seats
         RETURNING id, status, departure_at, total_seats, seats_available,
-                  distance_km, duration_mins, stops, price_per_seat`,
+                  distance_km, duration_mins, stops, price_per_seat, companion_count`,
       params,
     );
 
@@ -426,7 +487,7 @@ const VISIBLE_TO_PASSENGER = `
 const PASSENGER_RIDE_FIELDS = `
   r.id, r.status, r.departure_at, r.total_seats, r.seats_available,
   r.distance_km, r.duration_mins,r.price_per_seat,
-  r.preferences, r.notes_ciphertext, r.stops, r.created_at,
+  r.preferences, r.notes_ciphertext, r.stops, r.created_at, r.companion_count,
   ST_Y(r.origin_geog::geometry)      AS origin_lat,
   ST_X(r.origin_geog::geometry)      AS origin_lng,
   ST_Y(r.destination_geog::geometry) AS destination_lat,

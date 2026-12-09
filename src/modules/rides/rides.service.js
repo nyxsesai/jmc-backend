@@ -329,7 +329,8 @@ export const getRideDetails = async (fastify, userId, rideId) => {
 };
 
 export const getRideItinerary = async (fastify, userId, rideId) => {
-  // Verify that the ride exists and the logged-in user is its driver.
+  // Verify that the logged-in user is either the driver
+  // or a passenger with an active accepted booking.
   const ride = await repo.findRideForItinerary(fastify, rideId, userId);
 
   if (!ride) {
@@ -337,7 +338,13 @@ export const getRideItinerary = async (fastify, userId, rideId) => {
   }
 
   // Retrieve scheduled stops and accepted passengers' pickup/drop-off points.
-  const points = await repo.getItineraryPoints(fastify, rideId);
+  const isDriver = ride.driver_id === userId;
+
+  const points = await repo.getItineraryPoints(
+    fastify,
+    rideId,
+    isDriver ? null : userId,
+  );
 
   // Add origin and destination to the itinerary.
   const itinerary = [
@@ -420,6 +427,7 @@ export const getRideItinerary = async (fastify, userId, rideId) => {
     ride_id: rideId,
     ride_status: ride.status,
     currency: CURRENCY,
+    route: ride.route,
     itinerary,
     next_stop: nextStop || null,
   };

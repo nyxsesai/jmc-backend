@@ -184,7 +184,11 @@ export const findRideForItinerary = async (fastify, rideId, userId) => {
   return rows[0] || null;
 };
 
-export const getItineraryPoints = async (fastify, rideId) => {
+export const getItineraryPoints = async (
+  fastify,
+  rideId,
+  passengerUserId = null,
+) => {
   const { rows } = await fastify.db.query(
     `WITH ride AS (
        SELECT id, route_geog, stops
@@ -254,8 +258,9 @@ export const getItineraryPoints = async (fastify, rideId) => {
        LEFT JOIN places pickup_place ON pickup_place.id = rr.pickup_place_id
 
        WHERE rp.cancelled_at IS NULL
-         AND rp.status IN ('accepted', 'dropped_off')
-         AND rp.pickup_geog IS NOT NULL
+        AND rp.status IN ('accepted', 'dropped_off')
+        AND rp.pickup_geog IS NOT NULL
+        AND ($2::uuid IS NULL OR rp.passenger_id = $2::uuid)
 
        UNION ALL
 
@@ -287,14 +292,15 @@ export const getItineraryPoints = async (fastify, rideId) => {
        LEFT JOIN places dropoff_place ON dropoff_place.id = rr.dropoff_place_id
 
        WHERE rp.cancelled_at IS NULL
-         AND rp.status IN ('accepted', 'dropped_off')
-         AND rp.dropoff_geog IS NOT NULL
+        AND rp.status IN ('accepted', 'dropped_off')
+        AND rp.dropoff_geog IS NOT NULL
+        AND ($2::uuid IS NULL OR rp.passenger_id = $2::uuid)
      )
 
      SELECT * FROM scheduled_stops
      UNION ALL
      SELECT * FROM passenger_stops`,
-    [rideId],
+    [rideId, passengerUserId],
   );
 
   return rows;

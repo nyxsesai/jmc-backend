@@ -606,3 +606,19 @@ export const findRideById = async (fastify, rideId) => {
   ]);
   return res.rows[0];
 };
+
+export const completeStaleDrivingRides = async (fastify) => {
+  const { rows } = await fastify.db.query(`
+    UPDATE rides
+    SET
+      status = 'completed',
+      ended_at = now(),
+      updated_at = now()
+    WHERE status = 'driving'
+      AND started_at IS NOT NULL
+      AND started_at < now() - interval '12 hours'
+    RETURNING id, status, ended_at
+  `);
+
+  return rows;
+};

@@ -46,8 +46,26 @@ export const canSend = (fastify, rideId, userId) =>
 export const canWatch = (fastify, rideId, userId) =>
   repo.canWatchRide(fastify, rideId, userId);
 
-export const getLatest = async (fastify, rideId) =>
-  latestByRide.get(rideId) || repo.getLatest(fastify, rideId);
+const MAX_LOCATION_AGE_MS = 60 * 1000; // 60 seconds
+
+export const getLatest = async (fastify, rideId) => {
+  const cached = latestByRide.get(rideId);
+
+  const location = cached || (await repo.getLatest(fastify, rideId));
+
+  if (!location) {
+    return null;
+  }
+
+  const recordedAt = new Date(location.recorded_at).getTime();
+  const age = Date.now() - recordedAt;
+
+  if (!Number.isFinite(recordedAt) || age < 0 || age > MAX_LOCATION_AGE_MS) {
+    return null;
+  }
+
+  return location;
+};
 
 // Returns the payload to broadcast, or null when the ride is not in progress
 export const recordLocation = async (fastify, rideId, userId, msg) => {

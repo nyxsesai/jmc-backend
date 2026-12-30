@@ -4,17 +4,17 @@
 
 ## 1. Project Overview
 
-| Detail               | Description                           |
-| -------------------- | ------------------------------------- |
-| Project Name         | JMC – Join My Corridor                |
-| Repository           | `https://github.com/nyxsesai/JMC.git` |
-| Repository Owner     | `nyxsesai`                            |
-| Backend Language     | JavaScript (ES Modules)               |
-| Runtime              | Node.js                               |
-| Backend Framework    | Fastify                               |
-| Database             | PostgreSQL                            |
-| Geospatial Extension | PostGIS                               |
-| Application Port     | 3500                                  |
+| Detail               | Description                               |
+| -------------------- | ----------------------------------------- |
+| Project Name         | JMC – Join My Corridor                    |
+| Repository           | `https://github.com/nyxsesai/jmc-backend` |
+| Repository Owner     | `nyxsesai`                                |
+| Backend Language     | JavaScript (ES Modules)                   |
+| Runtime              | Node.js                                   |
+| Backend Framework    | Fastify                                   |
+| Database             | PostgreSQL                                |
+| Geospatial Extension | PostGIS                                   |
+| Application Port     | 3500                                      |
 
 ## 2. Key Features
 
@@ -161,7 +161,7 @@ Install the following software before setting up the project:
 ### Step 1: Clone the Repository
 
 ```bash
-git clone https://github.com/nyxsesai/JMC.git
+git clone https://github.com/nyxsesai/jmc-backend
 ```
 
 ### Step 2: Navigate to the Project Directory
